@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>FIZZY OS Maps</title>
+  <link rel="stylesheet" href="leaflet/leaflet.css">
+  <style>
+    * { box-sizing:border-box; }
+    html,body,#map { width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:#e5edf4; }
+    .leaflet-container { font-family:Arial,sans-serif;background:#e5edf4; }
+    .leaflet-control-attribution { font-size:9px!important; }
+    .user-dot { width:18px;height:18px;border-radius:50%;background:#2786e8;border:4px solid #fff;box-shadow:0 1px 8px rgba(0,0,0,.35); }
+    .dest-pin { width:20px;height:20px;border-radius:50% 50% 50% 0;background:#d93025;border:3px solid #fff;
+      transform:rotate(-45deg);box-shadow:0 1px 8px rgba(0,0,0,.4); }
+    /* Mesej status kini dipaparkan oleh app (native), jadi disorok di sini supaya tidak bertindih */
+    .status { display:none;position:absolute;z-index:650;left:13px;bottom:13px;padding:8px 12px;border-radius:12px;background:rgba(250,253,255,.91);color:#33485d;font:12px Arial,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.13);max-width:75%; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="status" id="status">Waiting for GPS location. Tap the map to choose a map app.</div>
+
+  <script src="leaflet/leaflet.js"></script>
+  <script>
+    // Zoom buttons go bottom-right so the native navigation card (top-left)
+    // and the "Where to?" button (top-right) are never covered.
+    const map = L.map('map', { zoomControl:false, attributionControl:true })
+      .setView([20,0], 2);
+    L.control.zoom({ position:'bottomright' }).addTo(map);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    let userMarker = null;
+    let userCircle = null;
+    let lastPos = null;
+    let following = false;
+    let routeCasing = null;
+    let routeLine = null;
+    let destMarker = null;
+
+    const statusEl = document.getElementById('status');
+
+    window.setDeviceLocation = function(lat, lon) {
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      const position = [lat, lon];
+      lastPos = position;
+      if (!userMarker) {
+        const icon = L.divIcon({className:'', html:'<div class="user-dot"></div>',
+          iconSize:[26,26], iconAnchor:[13,13]});
+        userMarker = L.marker(position, {icon, zIndexOffset:1000}).addTo(map)
+          .bindPopup('Your current location');
+        userCircle = L.circle(position, {radius:35, color:'#2786e8',
+          fillColor:'#2786e8', fillOpacity:.12, weight:1}).addTo(map);
+        map.setView(position, 15);
+      } else {
+        userMarker.setLatLng(position);
+        userCircle.setLatLng(position);
+        if (following) map.panTo(position, {animate:true});
+      }
+      if (!routeLine) statusEl.textContent = 'Your live current location';
+    };
+
+    // coords = [[lon,lat], ...] straight from OSRM (GeoJSON order).
+    window.setRoute = function(coords, destLat, destLon) {
+      window.clearRoute();
+      const latlngs = coords.map(function(c){ return [c[1], c[0]]; });
+      routeCasing = L.polyline(latlngs, {color:'#ffffff', weight:11, opacity:.95,
+        lineCap:'round', lineJoin:'round'}).addTo(map);
+      routeLine = L.polyline(latlngs, {color:'#1a73e8', weight:7, opacity:1,
+        lineCap:'round', lineJoin:'round'}).addTo(map);
+      const pin = L.divIcon({className:'', html:'<div class="dest-pin"></div>',
+        iconSize:[26,26], iconAnchor:[6,24]});
+      destMarker = L.marker([destLat, destLon], {icon:pin}).addTo(map);
+      statusEl.style.display = 'none';
+      if (!following) {
+        map.fitBounds(routeLine.getBounds(), {padding:[70,70]});
+      }
+    };
+
+    window.clearRoute = function() {
+      [routeCasing, routeLine, destMarker].forEach(function(layer){
+        if (layer) map.removeLayer(layer);
+      });
+      routeCasing = routeLine = destMarker = null;
+      statusEl.style.display = '';
+    };
+
+    // Follow mode (like CarPlay while driving): keep the blue dot centred.
+    window.setFollow = function(on) {
+      following = !!on;
+      if (following && lastPos) map.setView(lastPos, Math.max(map.getZoom(), 16));
+    };
+
+    map.on('click', function() {
+      if (window.FizzyMaps && window.FizzyMaps.openGoogleMapsFromMap) {
+        window.FizzyMaps.openGoogleMapsFromMap();
+      }
+    });
+
+    map.whenReady(function() {
+      setTimeout(function(){ map.invalidateSize(); }, 250);
+    });
+    window.addEventListener('resize', function(){ map.invalidateSize(); });
+  </script>
+</body>
+</html>
